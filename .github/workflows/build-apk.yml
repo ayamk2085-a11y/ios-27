@@ -68,12 +68,19 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Siapkan Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Pastikan Android SDK tersedia
+        run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}" | tee -a "$GITHUB_ENV"
+          echo "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin" >> "$GITHUB_PATH" || true
 
       - name: Pasang platform & build-tools
         run: |
           set -euo pipefail
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_HOME="$SDK"
+          SDKM=$(ls -d "$SDK"/cmdline-tools/*/bin 2>/dev/null | sort -V | tail -n 1)
+          export PATH="$SDKM:$SDK/platform-tools:$PATH"
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" \
             2>&1 | tee -a "$RUNNER_TEMP/logs/build.log" > /dev/null
