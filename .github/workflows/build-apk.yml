@@ -1,0 +1,160 @@
+name: Build APK
+
+run-name: "Build ${{ inputs.build_id }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_id:
+        description: "ID build (dibuat oleh server)"
+        required: true
+        type: string
+      app_name:
+        description: "Nama aplikasi"
+        required: true
+        type: string
+      package_name:
+        description: "Package name, mis. com.contoh.app"
+        required: true
+        type: string
+      version_name:
+        description: "Versi, mis. 1.0.0"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+# Satu build dalam satu waktu; build lain antre.
+concurrency:
+  group: apk-build-queue
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Compile & sign APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      BUILD_ID: ${{ inputs.build_id }}
+      APP_NAME: ${{ inputs.app_name }}
+      PACKAGE_NAME: ${{ inputs.package_name }}
+      VERSION_NAME: ${{ inputs.version_name }}
+      VERSION_CODE: ${{ github.run_number }}
+      KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+    steps:
+      - name: Validasi input
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_ID" =~ ^[a-f0-9]{16}$ ]] || { echo "build_id tidak valid"; exit 1; }
+          [[ "$PACKAGE_NAME" =~ ^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$ ]] || { echo "package_name tidak valid"; exit 1; }
+          [[ "$VERSION_NAME" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || { echo "version_name tidak valid"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/logs"
+          : > "$RUNNER_TEMP/logs/build.log"
+          echo "Build $BUILD_ID: $APP_NAME ($PACKAGE_NAME) v$VERSION_NAME code $VERSION_CODE" | tee -a "$RUNNER_TEMP/logs/build.log"
+
+      - name: Checkout repo (berisi script CI)
+        uses: actions/checkout@v4
+
+      - name: Siapkan Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Siapkan Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Pasang platform & build-tools
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" \
+            2>&1 | tee -a "$RUNNER_TEMP/logs/build.log" > /dev/null
+
+      - name: Siapkan Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Pasang Cordova CLI
+        run: |
+          set -euo pipefail
+          npm install -g cordova@12.0.0 2>&1 | tee -a "$RUNNER_TEMP/logs/build.log" > /dev/null
+          cordova --version | tee -a "$RUNNER_TEMP/logs/build.log"
+
+      - name: Download source
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/src"
+          gh release download "build-$BUILD_ID" --pattern source.zip --dir "$RUNNER_TEMP/src" 2>&1 | tee -a "$RUNNER_TEMP/logs/build.log"
+
+      - name: Prepare Cordova project
+        run: |
+          set -euo pipefail
+          LOG="$RUNNER_TEMP/logs/build.log"
+          cd "$RUNNER_TEMP"
+          rm -rf app
+          cordova create app "$PACKAGE_NAME" "App" 2>&1 | tee -a "$LOG"
+          cd "$RUNNER_TEMP/app"
+          rm -rf www && mkdir www
+          unzip -q "$RUNNER_TEMP/src/source.zip" -d www
+          node "$GITHUB_WORKSPACE/zip-to-apk/ci/prepare-cordova.js" "$RUNNER_TEMP/app" 2>&1 | tee -a "$LOG"
+          cordova platform add android@13.0.0 2>&1 | tee -a "$LOG"
+
+      - name: Compile APK
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/app"
+          cordova build android --release 2>&1 | tee -a "$RUNNER_TEMP/logs/build.log"
+
+      - name: Sign APK
+        run: |
+          set -euo pipefail
+          LOG="$RUNNER_TEMP/logs/build.log"
+          cd "$RUNNER_TEMP/app"
+          BT_DIR=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          UNSIGNED=$(find platforms/android/app/build/outputs/apk/release -name '*.apk' -print -quit)
+          [ -n "$UNSIGNED" ] || { echo "APK hasil compile tidak ditemukan" | tee -a "$LOG"; exit 1; }
+
+          KS="$RUNNER_TEMP/release.jks"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$KS"
+            STORE_PASS="$KEYSTORE_PASS"
+            ALIAS="$KEY_ALIAS"
+            KEYP="${KEY_PASS:-$KEYSTORE_PASS}"
+          else
+            echo "::warning::Secret keystore belum diatur. Memakai kunci sementara (APK tidak bisa di-update dengan versi lain)."
+            STORE_PASS=$(openssl rand -hex 16)
+            ALIAS="zip2apk"
+            KEYP="$STORE_PASS"
+            keytool -genkeypair -keystore "$KS" -alias "$ALIAS" -keyalg RSA -keysize 2048 \
+              -validity 10000 -storepass "$STORE_PASS" -keypass "$KEYP" -dname "CN=ZipToApk" > /dev/null
+          fi
+          echo "::add-mask::$STORE_PASS"
+          echo "::add-mask::$KEYP"
+
+          "$BT_DIR/zipalign" -f -p 4 "$UNSIGNED" "$RUNNER_TEMP/aligned.apk"
+          SIGN_STORE_PASS="$STORE_PASS" SIGN_KEY_PASS="$KEYP" "$BT_DIR/apksigner" sign \
+            --ks "$KS" --ks-key-alias "$ALIAS" \
+            --ks-pass env:SIGN_STORE_PASS --key-pass env:SIGN_KEY_PASS \
+            --out "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/aligned.apk" 2>&1 | tee -a "$LOG"
+          "$BT_DIR/apksigner" verify --verbose "$RUNNER_TEMP/app.apk" 2>&1 | tee -a "$LOG"
+
+      - name: Upload APK ke release
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/out/app.apk"
+          gh release upload "build-$BUILD_ID" "$RUNNER_TEMP/out/app.apk" --clobber
+
+      - name: Upload log jika gagal
+        if: failure()
+        run: |
+          gh release upload "build-$BUILD_ID" "$RUNNER_TEMP/logs/build.log" --clobber || true

@@ -1,0 +1,20 @@
+{
+  "name": "zip-to-apk-compiler",
+  "version": "2.0.0",
+  "description": "Online ZIP-to-APK Compiler: unggah ZIP web app, build APK via GitHub Actions (Cordova).",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node --env-file=.env server.js",
+    "check": "node --check server.js && node --check ci/prepare-cordova.js"
+  },
+  "engines": {
+    "node": ">=20.6.0"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "adm-zip": "0.5.16",
+    "express": "4.21.2",
+    "multer": "2.0.2"
+  }
+}

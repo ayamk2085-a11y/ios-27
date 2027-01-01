@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Online ZIP-to-APK Compiler</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root { color-scheme: dark; }
+    body { background: #0b1120; color: #e2e8f0; }
+    .drop-active { border-color: #38bdf8 !important; background: rgba(56, 189, 248, 0.08); }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+  <main class="mx-auto max-w-5xl px-4 py-8 sm:py-12">
+    <header class="mb-8">
+      <h1 class="text-2xl sm:text-3xl font-bold">Online ZIP-to-APK Compiler</h1>
+      <p class="mt-2 text-sm sm:text-base text-slate-400">
+        Unggah proyek web (HTML/CSS/JS) dalam bentuk ZIP. APK dibangun dan ditandatangani di GitHub Actions.
+      </p>
+    </header>
+
+    <div class="grid gap-6 lg:grid-cols-2">
+      <!-- Form -->
+      <section class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
+        <form id="buildForm" class="space-y-5" novalidate>
+          <div id="dropzone" tabindex="0"
+               class="cursor-pointer rounded-xl border-2 border-dashed border-slate-700 p-6 text-center transition">
+            <input id="fileInput" type="file" accept=".zip,application/zip" class="hidden" />
+            <p class="font-medium">Seret file .zip ke sini</p>
+            <p class="text-sm text-slate-400">atau ketuk untuk memilih · maks <span id="maxMb">50</span> MB</p>
+            <p id="fileInfo" class="mt-3 break-all text-sm text-sky-300"></p>
+          </div>
+
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label class="block">
+              <span class="text-sm text-slate-300">Nama Aplikasi</span>
+              <input id="appName" maxlength="40" placeholder="Contoh: Kalkulator Saya"
+                     class="mt-1 w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-sky-500" />
+            </label>
+            <label class="block">
+              <span class="text-sm text-slate-300">Versi</span>
+              <input id="versionName" value="1.0.0" placeholder="1.0.0" maxlength="12"
+                     class="mt-1 w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-sky-500" />
+            </label>
+          </div>
+
+          <label class="block">
+            <span class="text-sm text-slate-300">Package Name</span>
+            <input id="packageName" placeholder="com.contoh.app" maxlength="100"
+                   class="mt-1 w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-sky-500" />
+          </label>
+
+          <p id="formError" class="hidden text-sm text-red-400"></p>
+
+          <button id="submitBtn" type="submit"
+                  class="w-full rounded-lg bg-sky-600 px-4 py-3 font-semibold hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-50">
+            Compile APK
+          </button>
+        </form>
+      </section>
+
+      <!-- Status -->
+      <section class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
+        <h2 class="text-lg font-semibold">Status Build</h2>
+        <div class="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+          <div id="bar" class="h-full w-0 bg-sky-500 transition-all duration-500"></div>
+        </div>
+        <p id="statusText" class="mt-3 text-sm text-slate-400">Belum ada build.</p>
+        <ol id="stageList" class="mt-4 space-y-2 text-sm"></ol>
+
+        <div id="resultBox" class="mt-5 hidden rounded-xl border border-emerald-700 bg-emerald-950/50 p-4">
+          <p class="font-semibold text-emerald-300">APK siap diunduh</p>
+          <a id="downloadBtn" href="#"
+             class="mt-3 inline-block rounded-lg bg-emerald-600 px-4 py-2 font-semibold hover:bg-emerald-500">Download .apk</a>
+        </div>
+
+        <div id="errorBox" class="mt-5 hidden rounded-xl border border-red-700 bg-red-950/50 p-4">
+          <p id="errorText" class="font-semibold text-red-300"></p>
+          <pre id="logBox" class="mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-all rounded bg-black/40 p-3 text-xs text-slate-300"></pre>
+          <a id="runLink" href="#" target="_blank" rel="noopener"
+             class="mt-3 hidden inline-block text-sm text-sky-300 underline">Buka log lengkap di GitHub</a>
+        </div>
+      </section>
+    </div>
+
+    <!-- Panduan Redmi Note 10S -->
+    <section class="mt-6 rounded-2xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
+      <details>
+        <summary class="cursor-pointer font-semibold">Cara install di Redmi Note 10S (tanpa root, dengan Shizuku)</summary>
+        <div class="mt-4 space-y-4 text-sm leading-relaxed text-slate-300">
+          <div>
+            <p class="font-semibold text-slate-100">1. Izinkan instalasi APK</p>
+            <p>Buka APK lewat File Manager atau browser. Saat diminta, aktifkan "Instal aplikasi tidak dikenal" untuk aplikasi tersebut.
+              Jika MIUI menampilkan peringatan keamanan, pilih lanjut/instal hanya untuk APK yang memang Anda buat sendiri.</p>
+          </div>
+          <div>
+            <p class="font-semibold text-slate-100">2. Aktifkan Shizuku tanpa root</p>
+            <p>Pasang aplikasi Shizuku dari sumber resminya (GitHub RikkaApps/Shizuku atau Play Store). Redmi Note 10S
+              sudah memakai Android 11 ke atas, jadi fitur Wireless debugging tersedia: aktifkan Opsi Pengembang, lalu
+              Debugging nirkabel. Buka Shizuku dan pilih "Start via Wireless debugging".</p>
+          </div>
+          <div>
+            <p class="font-semibold text-slate-100">3. (Opsional) Instal lewat Shizuku</p>
+            <p>Dengan Shizuku aktif, shell Shizuku (mis. perintah <code class="rounded bg-slate-800 px-1">rish</code> di Termux)
+              bisa menjalankan: <code class="rounded bg-slate-800 px-1">pm install -r /sdcard/Download/namaapp-1.0.0.apk</code>.
+              Jika MIUI memblokir perintah ini, kembali ke langkah 1.</p>
+          </div>
+          <p class="text-slate-400">Catatan: halaman web tidak bisa memanggil Shizuku secara langsung. Shizuku hanya dipakai
+            dari sisi HP untuk menginstal atau mengatur izin. Build APK sepenuhnya berjalan di GitHub Actions, jadi HP tidak perlu di-root.</p>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const MAX_MB = 50;
+      const STORAGE_KEY = 'zip2apk:lastJob';
+      const STAGES = [
+        { key: 'uploading', label: 'Uploading' },
+        { key: 'extracting', label: 'Extracting' },
+        { key: 'compiling', label: 'Compiling APK' },
+        { key: 'signing', label: 'Signing' },
+        { key: 'done', label: 'Done' },
+      ];
+      const BAR = { uploading: 10, extracting: 30, compiling: 55, signing: 85, done: 100, failed: 0 };
+      const SERVER_TO_STAGE = { extracting: 'extracting', queued: 'compiling', compiling: 'compiling', signing: 'signing', done: 'done', failed: 'failed' };
+      const RX = {
+        pkg: /^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$/,
+        ver: /^\d+(\.\d+){0,2}$/,
+      };
+
+      const $ = (id) => document.getElementById(id);
+      const show = (id) => $(id).classList.remove('hidden');
+      const hide = (id) => $(id).classList.add('hidden');
+
+      let file = null;
+      let pollTimer = null;
+
+      $('maxMb').textContent = MAX_MB;
+
+      // ---------- Dropzone ----------
+      const dz = $('dropzone');
+      const fi = $('fileInput');
+      dz.addEventListener('click', () => fi.click());
+      dz.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fi.click(); } });
+      ['dragenter', 'dragover'].forEach((ev) =>
+        dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('drop-active'); }));
+      ['dragleave', 'drop'].forEach((ev) =>
+        dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('drop-active'); }));
+      dz.addEventListener('drop', (e) => { const f = e.dataTransfer.files[0]; if (f) setFile(f); });
+      fi.addEventListener('change', () => { if (fi.files[0]) setFile(fi.files[0]); });
+
+      function setFile(f) {
+        if (!/\.zip$/i.test(f.name)) return formError('File harus berekstensi .zip');
+        if (f.size > MAX_MB * 1024 * 1024) return formError(`Ukuran file melebihi ${MAX_MB} MB`);
+        file = f;
+        $('fileInfo').textContent = `${f.name} (${(f.size / 1048576).toFixed(2)} MB)`;
+        formError('');
+      }
+
+      function formError(msg) {
+        $('formError').textContent = msg;
+        msg ? show('formError') : hide('formError');
+      }
+
+      // ---------- Validasi ----------
+      function readForm() {
+        return {
+          appName: $('appName').value.trim(),
+          packageName: $('packageName').value.trim(),
+          versionName: $('versionName').value.trim(),
+        };
+      }
+
+      function validate(v) {
+        if (!file) return 'Pilih file .zip terlebih dahulu.';
+        if (!v.appName || v.appName.length > 40 || /[<>&"'\\]/.test(v.appName)) {
+          return 'Nama aplikasi 1–40 karakter, tanpa < > & " \' atau backslash.';
+        }
+        if (!RX.pkg.test(v.packageName)) return 'Package name tidak valid (contoh: com.contoh.app).';
+        if (!RX.ver.test(v.versionName)) return 'Versi tidak valid (contoh: 1.0.0).';
+        return null;
+      }
+
+      // ---------- Tampilan progres ----------
+      function render(stage, barPct, message) {
+        $('bar').style.width = `${barPct}%`;
+        $('bar').classList.toggle('bg-red-500', stage === 'failed');
+        $('statusText').textContent = message || '';
+        const idx = STAGES.findIndex((s) => s.key === stage);
+        const ol = $('stageList');
+        ol.innerHTML = '';
+        STAGES.forEach((s, i) => {
+          const li = document.createElement('li');
+          let cls = 'text-slate-500';
+          let mark = '○';
+          if (stage !== 'failed') {
+            if (i < idx) { cls = 'text-emerald-400'; mark = '✓'; }
+            else if (i === idx) {
+              cls = s.key === 'done' ? 'text-emerald-400 font-semibold' : 'text-sky-300 font-semibold';
+              mark = s.key === 'done' ? '✓' : '●';
+            }
+          }
+          li.className = cls;
+          li.textContent = `${mark} ${s.label}`;
+          ol.appendChild(li);
+        });
+      }
+
+      function resetResult() {
+        hide('resultBox');
+        hide('errorBox');
+        hide('runLink');
+        $('logBox').textContent = '';
+      }
+
+      // ---------- Kirim build ----------
+      $('buildForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const v = readForm();
+        const err = validate(v);
+        if (err) return formError(err);
+        formError('');
+        stopPolling();
+        resetResult();
+        $('submitBtn').disabled = true;
+
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('appName', v.appName);
+        fd.append('packageName', v.packageName);
+        fd.append('versionName', v.versionName);
+
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', '/api/builds');
+        xhr.upload.onprogress = (ev) => {
+          if (!ev.lengthComputable) return;
+          const pct = Math.round((ev.loaded / ev.total) * 100);
+          render('uploading', Math.round(BAR.uploading * pct / 100), `Mengunggah ZIP... ${pct}%`);
+        };
+        xhr.onload = () => {
+          let body = {};
+          try { body = JSON.parse(xhr.responseText); } catch (_) { /* abaikan */ }
+          if (xhr.status !== 202) {
+            $('submitBtn').disabled = false;
+            render('failed', 0, 'Build gagal.');
+            $('errorText').textContent = body.error || `Gagal (HTTP ${xhr.status})`;
+            show('errorBox');
+            return;
+          }
+          try { localStorage.setItem(STORAGE_KEY, body.id); } catch (_) { /* private mode */ }
+          startPolling(body.id);
+        };
+        xhr.onerror = () => {
+          $('submitBtn').disabled = false;
+          render('failed', 0, 'Koneksi terputus saat mengunggah.');
+          $('errorText').textContent = 'Periksa koneksi internet lalu coba lagi.';
+          show('errorBox');
+        };
+        xhr.send(fd);
+      });
+
+      // ---------- Polling status ----------
+      function startPolling(id) {
+        stopPolling();
+        tick(id);
+        pollTimer = setInterval(() => tick(id), 3000);
+      }
+
+      function stopPolling() {
+        if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      }
+
+      function forgetJob() {
+        try { localStorage.removeItem(STORAGE_KEY); } catch (_) { /* abaikan */ }
+      }
+
+      async function tick(id) {
+        let data;
+        try {
+          const r = await fetch(`/api/jobs/${encodeURIComponent(id)}`, { cache: 'no-store' });
+          if (r.status === 404) {
+            stopPolling();
+            forgetJob();
+            $('submitBtn').disabled = false;
+            render('failed', 0, 'Job tidak ditemukan atau sudah kedaluwarsa. Silakan build ulang.');
+            return;
+          }
+          data = await r.json();
+        } catch (_) {
+          return; // jaringan putus: coba lagi pada interval berikutnya
+        }
+
+        const stage = SERVER_TO_STAGE[data.stage] || 'extracting';
+
+        if (data.stage === 'done') {
+          stopPolling();
+          forgetJob();
+          $('submitBtn').disabled = false;
+          render('done', 100, 'Build selesai.');
+          const a = $('downloadBtn');
+          a.href = data.downloadUrl;
+          a.setAttribute('download', data.fileName || 'app.apk');
+          show('resultBox');
+        } else if (data.stage === 'failed') {
+          stopPolling();
+          forgetJob();
+          $('submitBtn').disabled = false;
+          render('failed', 0, data.message || 'Build gagal.');
+          $('errorText').textContent = data.error || 'Build gagal.';
+          $('logBox').textContent = data.logs || '(log kosong)';
+          if (data.runUrl) {
+            $('runLink').href = data.runUrl;
+            show('runLink');
+          }
+          show('errorBox');
+        } else {
+          $('submitBtn').disabled = true;
+          render(stage, BAR[stage], data.message);
+        }
+      }
+
+      // Lanjutkan status job terakhir jika halaman dimuat ulang
+      try {
+        const last = localStorage.getItem(STORAGE_KEY);
+        if (last) { $('submitBtn').disabled = true; startPolling(last); }
+      } catch (_) { /* abaikan */ }
+    })();
+  </script>
+</body>
+</html>
