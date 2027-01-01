@@ -119,7 +119,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/app"
-          cordova build android --release 2>&1 | tee -a "$RUNNER_TEMP/logs/build.log"
+          cordova build android --release -- --packageType=apk 2>&1 | tee -a "$RUNNER_TEMP/logs/build.log"
 
       - name: Sign APK
         run: |
