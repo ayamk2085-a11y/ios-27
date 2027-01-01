@@ -100,7 +100,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/src"
-          gh release download "build-$BUILD_ID" --pattern source.zip --dir "$RUNNER_TEMP/src" 2>&1 | tee -a "$RUNNER_TEMP/logs/build.log"
+          cp "$GITHUB_WORKSPACE/ci-test/source.zip" "$RUNNER_TEMP/src/source.zip"
 
       - name: Prepare Cordova project
         run: |
@@ -159,7 +159,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/out"
           cp "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/out/app.apk"
-          gh release upload "build-$BUILD_ID" "$RUNNER_TEMP/out/app.apk" --clobber
+          cp "$RUNNER_TEMP/out/app.apk" "$GITHUB_WORKSPACE/ci-test/app.apk"; ls -la "$GITHUB_WORKSPACE/ci-test/app.apk"
 
       - name: Upload log jika gagal
         if: failure()
